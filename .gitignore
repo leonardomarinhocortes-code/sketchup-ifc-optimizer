@@ -19,5 +19,3 @@ desktop.ini
 # Rust (build)
 rust/target/
 
-# Executável: distribuído pela página de Releases, não pelo código
-/LimpadorIFC.exe

@@ -22,7 +22,7 @@ Drag the `.ifc` onto `LimpadorIFC.exe` and you're done: the clean version appear
 
 ## Download and usage
 
-1. Download **`LimpadorIFC.exe`** from the [Releases](../../releases/latest) page.
+1. **[⬇ Download LimpadorIFC.exe](https://github.com/leonardomarinhocortes-code/sketchup-ifc-optimizer/releases/latest/download/LimpadorIFC.exe)** (or the green **Code → Download ZIP** button, which contains only the executable).
 2. Drag one or more `.ifc` files onto it.
 
 ```
@@ -101,7 +101,7 @@ The GUIDs are listed in the report, ready to build a list for `--guids`.
 
 ## Building from source
 
-The code lives in [`rust/`](rust/) and uses no external libraries at runtime.
+The code lives in [`rust/`](rust/) (left out of the download ZIP, but all of it is here in the repository) and uses no external libraries at runtime.
 
 ```
 cd rust

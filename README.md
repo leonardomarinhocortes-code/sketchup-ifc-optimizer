@@ -19,7 +19,7 @@ Arraste o `.ifc` sobre o `LimpadorIFC.exe` e pronto: ao lado do original aparece
 
 ## Download e uso
 
-1. Baixe o **`LimpadorIFC.exe`** na página de [Releases](../../releases/latest).
+1. **[⬇ Baixar o LimpadorIFC.exe](https://github.com/leonardomarinhocortes-code/sketchup-ifc-optimizer/releases/latest/download/LimpadorIFC.exe)** (ou o botão verde **Code → Download ZIP**, que traz só o executável).
 2. Arraste um ou mais arquivos `.ifc` sobre ele.
 
 ```
@@ -97,7 +97,7 @@ manter. Os GUIDs aparecem no relatório, prontos para montar uma lista para `--g
 
 ## Compilar a partir do código
 
-O código está em [`rust/`](rust/) e não usa nenhuma biblioteca externa em tempo de execução.
+O código está em [`rust/`](rust/) (ele fica fora do ZIP de download, mas está todo aqui no repositório) e não usa nenhuma biblioteca externa em tempo de execução.
 
 ```
 cd rust

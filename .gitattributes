@@ -1,0 +1,4 @@
+# O "Download ZIP" do GitHub (e o git archive) entrega só o executável.
+# O código continua visível no repositório; só fica fora do ZIP.
+* export-ignore
+LimpadorIFC.exe -export-ignore binary
