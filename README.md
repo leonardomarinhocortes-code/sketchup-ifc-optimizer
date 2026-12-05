@@ -1,177 +1,126 @@
-# SketchUp IFC Optimizer (Limpador IFC)
+# Limpador IFC (SketchUp e Revit)
 
-Reduz e limpa arquivos **IFC exportados do SketchUp** antes de importar no **Revit**.
-Um arrastar-e-soltar, um arquivo de saída.
+**Um único executável que deixa o IFC leve antes de importar no Revit.**
+Arraste o `.ifc` sobre o `LimpadorIFC.exe` e pronto: ao lado do original aparece a versão limpa.
 
-Caso real: um subsolo de garagem saiu de **1.156 MB → 192 MB** (**83% menor**),
-mantendo intactas a arquitetura, a estrutura e a integridade referencial do arquivo.
+- Não precisa instalar nada: nem Python, nem bibliotecas.
+- Detecta sozinho se o arquivo veio do **SketchUp** ou do **Revit**.
+- O original nunca é alterado, e o resultado é conferido antes de terminar.
+
+| Caso real | Antes | Depois |
+|---|---|---|
+| Subsolo de garagem (SketchUp) | 1.156 MB | 165 MB (−86%) em 5 s |
+| Loja (SketchUp) | 176 MB | 41 MB (−76%) em 1 s |
+| Residência com venezianas (Revit) | 314 MB | 48 MB (−85%) em 3 s |
 
 *Read this in [English](README.en.md).*
 
 ---
 
-## Por que o IFC do SketchUp fica gigante
+## Download e uso
 
-Export do SketchUp (faceted BREP, IFC2X3) tem dois problemas:
+1. Baixe o **`LimpadorIFC.exe`** na página de [Releases](../../releases/latest).
+2. Arraste um ou mais arquivos `.ifc` sobre ele.
 
-1. **Entourage** — móveis, carros, vegetação e decoração saem como
-   `IfcBuildingElementProxy` hiper-detalhados. Não servem numa base de Revit e
-   concentram a maior parte das faces.
-2. **Vértices duplicados** — cada vértice de cada face vira um `IfcCartesianPoint`
-   novo, sem nenhum reaproveitamento. Infla o arquivo sem nenhum ganho.
+```
+SEU_ARQUIVO.ifc          (original, intacto)
+SEU_ARQUIVO_limpo.ifc    <-- veio do SketchUp
+SEU_ARQUIVO_leve.ifc     <-- veio do Revit
+```
 
-Este script ataca os dois, numa passada só.
+No fim aparece um resumo com o tamanho antes e depois.
+
+> Na primeira vez o Windows SmartScreen pode avisar que o programa não é conhecido.
+> Clique em **Mais informações → Executar assim mesmo**.
 
 ---
 
-## Uso (arrastar e soltar)
+## O que ele faz
 
-**Arraste o seu arquivo `.ifc` sobre `processar_ifc.bat`.**
+### IFC do SketchUp → `_limpo.ifc`
 
-Ao lado do original aparece **um único arquivo novo**:
+O export do SketchUp (IFC2X3, faceted BREP) incha por dois motivos, e os dois são tratados:
 
-```
-SEU_ARQUIVO.ifc         (original, intacto)
-SEU_ARQUIVO_limpo.ifc   <-- ESTE vai para o Revit
-```
+1. **Entourage**: móveis, carros, vegetação e decoração saem como `IfcBuildingElementProxy`
+   hiper-detalhados. Eles não servem numa base de Revit e concentram a maior parte das faces.
+   São removidos, junto com a geometria e as relações que eram só deles.
+2. **Vértices duplicados**: cada vértice de cada face vira um `IfcCartesianPoint` novo. Os
+   pontos idênticos (até 6 casas decimais) são fundidos. A malha fica exatamente igual.
 
-No fim aparece um resumo `MB original → MB final (% de redução)`.
+Vigas, guarda-corpos, portas, pavimentos, propriedades e os proxies arquitetônicos grandes
+(rampas, paredes, terreno) são preservados.
 
-> Requisito: **Python 3** instalado e no PATH (`python --version` deve funcionar).
-> Nenhuma dependência externa — só biblioteca padrão.
+Um objeto é tratado como entourage se for:
 
-Pela linha de comando dá no mesmo:
+- **lixo disperso**: maior dimensão ≥ 150 m (geometria "explodida" do SketchUp, que aparece
+  no Revit como uma nuvem de pontos);
+- **repetido e pequeno**: família com ≥ 3 cópias e maior dimensão ≤ 4,5 m;
+- **pequeno e muito denso**: ≥ 30.000 faces e ≤ 2,5 m;
+- **pequeno**: maior dimensão ≤ 3 m.
 
-```bat
-processar_ifc.bat "C:\caminho\SEU_ARQUIVO.ifc"
-python limpar_ifc.py "C:\caminho\SEU_ARQUIVO.ifc"
-```
+### IFC do Revit → `_leve.ifc`
 
----
+O peso costuma vir de famílias de biblioteca super-detalhadas, como as portas e janelas
+**venezianas**, em que cada palheta de 50 × 2 × 0,3 cm vem com ~3.400 triângulos.
 
-## O que ele faz (e por quê)
+O limpador procura peças que são **placas finas retangulares e pesadas** (≤ 2 cm de espessura,
+≥ 500 triângulos, forma e contorno de caixa) e troca cada uma pela sua caixa orientada exata,
+com 12 triângulos. Elementos, GUIDs, Psets, materiais, aberturas e pavimentos ficam idênticos.
+A unidade do arquivo (mm, cm, m, pé, polegada) é convertida antes de medir.
 
-`limpar_ifc.py` lê o arquivo em **três passadas de streaming** e escreve **uma vez**:
+![Original × leve: mesma aparência, cerca de 35× menos triângulos](comparacao_venezianas.png)
 
-| # | Passada | O que faz |
-|---|---------|-----------|
-| 1 | Analisar | Mede faces, bounding box e nº de cópias de cada proxy; decide o que é entourage. Só leitura. |
-| 2 | Mapear | Encontra os `IfcCartesianPoint` idênticos (arredondados a 6 casas) que podem ser fundidos — **ignorando os pontos do entourage**, que vão sumir. |
-| 3 | Escrever | Grava o `_limpo.ifc`: sem os proxies de entourage nem a geometria deles, com as relações corrigidas (`IfcRelContainedInSpatialStructure` / `IfcRelDefinesByProperties`) e com os vértices fundidos. Ao final, confere que nenhuma referência `#id` ficou órfã — se ficar, aborta com erro. |
+### Conferência no fim
 
-O dedup é **lossless**: mesma malha, mesmo nº de faces e objetos.
-
-### Por que entourage ANTES do dedup?
-
-No arquivo **original**, cada objeto ocupa um bloco de IDs contíguos e
-autossuficientes — dá para apagar um objeto inteiro com segurança. Depois do dedup
-os pontos passam a ser **compartilhados** entre objetos, então apagar um objeto
-poderia derrubar geometria de outro. Por isso a ordem é fixa: **entourage → dedup**.
-As duas etapas acontecem na mesma escrita, então o intermediário nunca vai pro disco.
-
-### O que é preservado
-
-`IfcBeam` (vigas), `IfcRailing` (guarda-corpos), `IfcDoor` (portas), os pavimentos,
-as propriedades e os proxies arquitetônicos grandes (rampa, paredes, terreno).
-
-### Regra automática de entourage (conservadora)
-
-Um objeto é removido se for:
-
-- **lixo disperso** — maior dimensão ≥ `MAXDIM_LIXO` m. É geometria "explodida" do
-  SketchUp (faces/vértices soltos espalhados por centenas de metros ou quilômetros).
-  Aparece no Revit como uma "chuva"/nuvem de pontos que engole a cena e some com o
-  prédio real. Nenhum elemento de um prédio chega perto disso, então é seguro; ou
-- **repetido e pequeno** — faz parte de família com ≥ `MIN_COPIAS` cópias e maior
-  dimensão ≤ `MAXDIM_REPETIDO` m (fixture/carro/planta/móvel); ou
-- **pequeno e muito denso** — ≥ `MIN_FACES_DENSO` faces e ≤ `MAXDIM_DENSO` m
-  (decoração/móvel hiper-detalhado); ou
-- **pequeno** — maior dimensão ≤ `MAXDIM_MANTER` m (móvel/objeto avulso).
-
-Esses parâmetros ficam no topo de `limpar_ifc.py` e podem ser ajustados:
-
-```python
-MIN_COPIAS      = 3     # família repetida com pelo menos N cópias
-MAXDIM_REPETIDO = 4.5   # m  (repetidos pequenos/médios = entourage)
-MIN_FACES_DENSO = 30000
-MAXDIM_DENSO    = 2.5   # m  (objeto pequeno e muito detalhado = decoração)
-MAXDIM_MANTER   = 3.0   # m  (proxies menores que isto são removidos)
-MAXDIM_LIXO     = 150.0 # m  (bbox absurdo = geometria dispersa/lixo, removido sempre)
-TOL_DECIMAIS    = 6     # casas decimais para fundir vértices (mm)
-```
+Antes de dar o arquivo como pronto, o limpador relê o resultado e confere que nenhuma
+referência `#id` ficou órfã. No modo Revit, também confere que todos os GUIDs do original
+continuam lá. Se algo não bater, ele mostra **[FALHA]** em vez de "concluído": nesse caso não
+use o arquivo gerado.
 
 ---
 
-## Casos especiais
+## Linha de comando (opcional)
 
-### Previsualizar sem escrever
+```
+LimpadorIFC.exe ARQUIVO.ifc [mais arquivos...] [opções]
 
-Mostra o relatório (o que seria removido, e os maiores objetos que ficariam) e
-**não gera arquivo nenhum**:
-
-```bat
-python limpar_ifc.py "SEU_ARQUIVO.ifc" --preview
+  --preview, --previa   só mostra o relatório, não grava nada
+  --guids lista.txt     (SketchUp) remove só os GUIDs listados, um por linha
+  --sketchup | --revit  força o modo, em vez de detectar pelo cabeçalho
+  --sem-pausa           não espera ENTER no fim
 ```
 
-Use quando desconfiar que o automático vai apagar algo que você quer manter.
-
-### Lista manual de GUIDs
-
-Para remover exatamente os objetos que você escolheu, em vez da regra automática,
-crie um `guids.txt` com um GUID por linha e use:
-
-```bat
-python limpar_ifc.py "SEU_ARQUIVO.ifc" --guids guids.txt
-```
-
-(Os GUIDs aparecem nas duas tabelas do relatório — rode com `--preview` primeiro
-para pegá-los.)
+Use `--preview` quando desconfiar que a regra automática vai apagar algo que você quer
+manter. Os GUIDs aparecem no relatório, prontos para montar uma lista para `--guids`.
 
 ---
 
-## Arquivos desta pasta
+## Compilar a partir do código
 
-| Arquivo | Papel |
-|---------|-------|
-| `processar_ifc.bat` | Entrada arrastar-e-soltar (chama o `.py`). |
-| `limpar_ifc.py` | Tudo: entourage + dedup + verificação de integridade. |
+O código está em [`rust/`](rust/) e não usa nenhuma biblioteca externa em tempo de execução.
 
-**CPython 3, só biblioteca padrão, em streaming** — aguenta arquivos de mais de 1 GB.
-
----
-
-## IFC exportado do Revit: `simplificar_revit_ifc.py`
-
-O `limpar_ifc.py` não serve para IFC do **Revit** (outra estrutura de arquivo). Quando
-o peso vem de famílias de biblioteca super-detalhadas — típico das portas/janelas
-**venezianas da Blocks**, em que cada palheta de 50 × 2 × 0,3 cm vem com ~3.400
-triângulos — use:
-
-```bash
-python simplificar_revit_ifc.py "C:\caminho\ARQUIVO.ifc"
+```
+cd rust
+cargo build --release
 ```
 
-Gera `ARQUIVO_leve.ifc`. Ele acha as peças soltas que são **placas finas retangulares
-e pesadas** (palhetas, ripas, lâminas: ≤ 2 cm de espessura, ≥ 500 triângulos, forma e
-contorno de caixa) e troca cada uma pela sua caixa orientada exata (12 triângulos).
-Nada mais muda: elementos, GUIDs, Psets, materiais, estilos, aberturas e pavimentos
-ficam idênticos, e o script confere integridade e GUIDs no final.
+Gera `rust/target/release/LimpadorIFC.exe`, com runtime estático e ícone embutido.
 
-Caso real: 314 MB → 48 MB; faces somando todas as instâncias (o que o Revit monta)
-5,55 mi → 326 mil (−94%), sem diferença visível. Requer `ifcopenshell`, `numpy`, `scipy`.
-`--preview` mostra o relatório sem gravar.
+### Scripts Python originais
+
+`limpar_ifc.py` (SketchUp, só biblioteca padrão) e `simplificar_revit_ifc.py` (Revit, requer
+`ifcopenshell`, `numpy` e `scipy`) continuam na pasta como referência. O executável foi
+validado contra eles: no modo SketchUp a saída é idêntica byte a byte e de 15 a 20 vezes mais
+rápida. No modo Revit, as entidades, os GUIDs e a geometria são os mesmos.
 
 ---
 
 ## Avisos
 
-- Feito para o **export IFC2X3 faceted-BREP do SketchUp**, que grava uma entidade por
-  linha e mantém cada objeto num bloco contíguo de IDs. Exports de outras ferramentas
-  podem não satisfazer essas premissas.
-- O original nunca é modificado, mas **sempre mantenha backup** e abra o resultado
-  antes de confiar nele. A verificação de integridade prova que nenhuma referência
-  ficou órfã — ela não prova que a regra de remoção acertou a sua intenção. É para
-  isso que serve o `--preview`.
+- Feito para o export IFC2X3 faceted BREP do SketchUp e para o export IFC do Revit. Arquivos
+  de outras ferramentas são tratados no modo Revit.
+- A conferência prova que o arquivo continua íntegro. Ela não prova que a regra de remoção
+  acertou a sua intenção. **Abra o resultado antes de confiar nele** e mantenha backup.
 
 ## Licença
 

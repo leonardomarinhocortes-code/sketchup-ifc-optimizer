@@ -1,154 +1,130 @@
-# SketchUp IFC Optimizer
+# IFC Cleaner (SketchUp and Revit)
 
-Shrink and clean **IFC files exported from SketchUp** before importing them into
-**Revit** (or any BIM tool). One drag-and-drop, one output file.
+**A single executable that slims down IFC files before you import them into Revit.**
+Drag the `.ifc` onto `LimpadorIFC.exe` and you're done: the clean version appears next to the original.
 
-Real-world case: an underground parking level went from **1,156 MB → 192 MB**
-(**83% smaller**) with the architecture, the structure and the referential
-integrity of the file fully intact.
+- Nothing to install: no Python, no libraries.
+- It detects on its own whether the file came from **SketchUp** or **Revit**.
+- The original is never modified, and the result is checked before it finishes.
+
+| Real-world case | Before | After |
+|---|---|---|
+| Underground parking (SketchUp) | 1,156 MB | 165 MB (−86%) in 5 s |
+| Store (SketchUp) | 176 MB | 41 MB (−76%) in 1 s |
+| House with louvered shutters (Revit) | 314 MB | 48 MB (−85%) in 3 s |
 
 *Leia em [português](README.md).*
 
----
-
-## Why SketchUp IFC exports are so big
-
-A SketchUp export (faceted BREP, IFC2X3) has two problems:
-
-1. **Entourage** — furniture, cars, vegetation and decoration are exported as
-   hyper-detailed `IfcBuildingElementProxy` objects. They are useless in a Revit
-   base model and they hold most of the mesh.
-2. **Duplicated vertices** — every vertex of every face becomes a brand-new
-   `IfcCartesianPoint`, with zero reuse. Pure bloat.
-
-This tool attacks both, in a single pass.
+> The program's messages are in Brazilian Portuguese, the author's language.
+> The tool itself works on any IFC.
 
 ---
 
-## Usage
+## Download and usage
 
-**Drag your `.ifc` file onto `processar_ifc.bat`** (Windows).
-
-A single new file appears next to the original:
+1. Download **`LimpadorIFC.exe`** from the [Releases](../../releases/latest) page.
+2. Drag one or more `.ifc` files onto it.
 
 ```
-YOUR_FILE.ifc         (original, untouched)
-YOUR_FILE_limpo.ifc   <-- import this one
+YOUR_FILE.ifc          (original, untouched)
+YOUR_FILE_limpo.ifc    <-- came from SketchUp
+YOUR_FILE_leve.ifc     <-- came from Revit
 ```
 
-> Requirement: **Python 3** on your PATH (`python --version` must work).
-> No third-party packages — standard library only.
+A before/after size summary is shown at the end.
 
-From a terminal (any OS):
-
-```bash
-python limpar_ifc.py "/path/to/YOUR_FILE.ifc"
-```
-
-> Note: the console output and the code comments are in **Brazilian Portuguese**,
-> the author's language. The tool itself is language-agnostic.
+> The first time, Windows SmartScreen may say the program is unrecognized.
+> Click **More info → Run anyway**.
 
 ---
 
-## How it works
+## What it does
 
-`limpar_ifc.py` reads the file in **three streaming passes** and writes it **once**:
+### SketchUp IFC → `_limpo.ifc`
 
-| # | Pass | What it does |
-|---|------|--------------|
-| 1 | Analyze | Measures face count, bounding box and number of copies of every proxy; decides what counts as entourage. Read-only. |
-| 2 | Map | Finds identical `IfcCartesianPoint`s (rounded to 6 decimals) that can be merged — **ignoring points that belong to entourage**, since those are about to disappear. |
-| 3 | Write | Writes the cleaned file: entourage proxies and their geometry gone, relationships repaired (`IfcRelContainedInSpatialStructure` / `IfcRelDefinesByProperties`), vertices merged. Finally it checks that no `#id` reference was left dangling — and aborts with an error if one is. |
+A SketchUp export (IFC2X3, faceted BREP) bloats for two reasons, and both are handled:
 
-Vertex deduplication is **lossless**: same mesh, same face and object count.
+1. **Entourage**: furniture, cars, vegetation and decoration are exported as hyper-detailed
+   `IfcBuildingElementProxy` objects. They are useless in a Revit base model and hold most of
+   the faces. They are removed, together with the geometry and relations that belonged only
+   to them.
+2. **Duplicated vertices**: every vertex of every face becomes a new `IfcCartesianPoint`.
+   Identical points (to 6 decimals) are merged. The mesh stays exactly the same.
 
-### Why entourage before dedup?
+Beams, railings, doors, storeys, properties and large architectural proxies (ramps, walls,
+terrain) are kept.
 
-In the **original** file each object occupies a contiguous, self-contained block of
-IDs, so an entire object can be deleted safely. After deduplication points become
-**shared** between objects, and deleting one object would tear geometry out of
-another. Hence the fixed order: **entourage → dedup**. Both happen during the same
-write, so the intermediate file never hits the disk.
+An object is treated as entourage if it is:
 
-### What is preserved
+- **scattered junk**: largest dimension ≥ 150 m ("exploded" SketchUp geometry that shows up
+  in Revit as a point cloud);
+- **repeated and small**: a family with ≥ 3 copies and largest dimension ≤ 4.5 m;
+- **small and very dense**: ≥ 30,000 faces and ≤ 2.5 m;
+- **small**: largest dimension ≤ 3 m.
 
-`IfcBeam`, `IfcRailing`, `IfcDoor`, building storeys, property sets, and the large
-architectural proxies (ramps, walls, terrain).
+### Revit IFC → `_leve.ifc`
 
-### Entourage detection rule (deliberately conservative)
+The weight usually comes from over-detailed library families, such as **louvered** doors and
+windows, where each 50 × 2 × 0.3 cm slat carries ~3,400 triangles.
 
-An object is removed when it is:
+The cleaner looks for parts that are **thin, rectangular, heavy plates** (≤ 2 cm thick,
+≥ 500 triangles, box-like shape and outline) and replaces each one with its exact oriented
+box, 12 triangles. Elements, GUIDs, Psets, materials, openings and storeys stay identical.
+The file's length unit (mm, cm, m, ft, in) is converted before measuring.
 
-- **scattered garbage** — largest dimension ≥ `MAXDIM_LIXO` m. This is "exploded"
-  SketchUp geometry: loose faces and vertices spread over hundreds of metres or
-  kilometres. In Revit it shows up as a cloud of specks that swallows the scene.
-  No real building element comes close to that size, so it is always safe to drop; or
-- **repeated and small** — belongs to a family with ≥ `MIN_COPIAS` copies and its
-  largest dimension is ≤ `MAXDIM_REPETIDO` m (fixture, car, plant, furniture); or
-- **small and very dense** — ≥ `MIN_FACES_DENSO` faces and ≤ `MAXDIM_DENSO` m
-  (hyper-detailed decoration); or
-- **small** — largest dimension ≤ `MAXDIM_MANTER` m (loose furniture/objects).
+![Original × light: same look, about 35× fewer triangles](comparacao_venezianas.png)
 
-The thresholds live at the top of `limpar_ifc.py` and are meant to be tuned:
+### Final check
 
-```python
-MIN_COPIAS      = 3     # repeated family with at least N copies
-MAXDIM_REPETIDO = 4.5   # m  (small/medium repeated objects = entourage)
-MIN_FACES_DENSO = 30000
-MAXDIM_DENSO    = 2.5   # m  (small + very detailed = decoration)
-MAXDIM_MANTER   = 3.0   # m  (proxies smaller than this are removed)
-MAXDIM_LIXO     = 150.0 # m  (absurd bbox = scattered garbage, always removed)
-TOL_DECIMAIS    = 6     # decimal places used to merge vertices (mm)
-```
+Before calling the file done, the cleaner re-reads the result and checks that no `#id`
+reference is left dangling. In Revit mode it also checks that every GUID of the original is
+still there. If anything is off it prints **[FALHA]** (failure) instead of "concluído": do not
+use the generated file in that case.
 
 ---
 
-## Options
+## Command line (optional)
 
-### Preview without writing
+```
+LimpadorIFC.exe FILE.ifc [more files...] [options]
 
-Prints the report (what would be removed and why, plus the biggest objects that
-would survive) and **writes nothing**:
-
-```bash
-python limpar_ifc.py "YOUR_FILE.ifc" --preview
+  --preview, --previa   report only, writes nothing
+  --guids list.txt      (SketchUp) remove only the listed GUIDs, one per line
+  --sketchup | --revit  force the mode instead of detecting it from the header
+  --sem-pausa           don't wait for ENTER at the end
 ```
 
-Use it whenever you suspect the automatic rule is about to delete something you
-want to keep.
-
-### Manual GUID list
-
-To remove exactly the objects you picked instead of using the automatic rule, put
-one GUID per line in a text file:
-
-```bash
-python limpar_ifc.py "YOUR_FILE.ifc" --guids guids.txt
-```
-
-(GUIDs are printed in both report tables — run with `--preview` first to collect them.)
+Use `--preview` when you suspect the automatic rule will delete something you want to keep.
+The GUIDs are listed in the report, ready to build a list for `--guids`.
 
 ---
 
-## Files
+## Building from source
 
-| File | Role |
-|------|------|
-| `processar_ifc.bat` | Windows drag-and-drop entry point. |
-| `limpar_ifc.py` | Everything: entourage removal + dedup + integrity check. |
+The code lives in [`rust/`](rust/) and uses no external libraries at runtime.
 
-**CPython 3, standard library only, fully streaming** — handles files well over 1 GB.
+```
+cd rust
+cargo build --release
+```
+
+This produces `rust/target/release/LimpadorIFC.exe`, with a static runtime and an embedded icon.
+
+### Original Python scripts
+
+`limpar_ifc.py` (SketchUp, standard library only) and `simplificar_revit_ifc.py` (Revit,
+needs `ifcopenshell`, `numpy` and `scipy`) are still in the repository for reference. The
+executable was validated against them: in SketchUp mode the output is byte-for-byte identical
+and 15 to 20 times faster. In Revit mode the entities, GUIDs and geometry are the same.
 
 ---
 
 ## Caveats
 
-- Tuned for **SketchUp's IFC2X3 faceted-BREP export**, which writes one entity per
-  line and keeps each object in a contiguous ID block. Exports from other tools may
-  not satisfy those assumptions.
-- The original file is never modified, but **always keep a backup** and open the
-  result before trusting it. The integrity check proves no reference is dangling —
-  it cannot prove the removal rule matched your intent. That is what `--preview` is for.
+- Built for SketchUp's IFC2X3 faceted-BREP export and for Revit's IFC export. Files from other
+  tools are handled in Revit mode.
+- The check proves the file is still consistent. It does not prove the removal rule matched
+  your intent. **Open the result before trusting it** and keep a backup.
 
 ## License
 
